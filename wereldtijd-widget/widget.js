@@ -58,7 +58,7 @@ const chosen = ctx => { const { city1, city2, city3 } = settingsOf(ctx); return 
 const TABLE = [7, 9, 11, 13]; // hours in the first city
 const M = Modifier, P = ColorProvider, HOUR = 3600000, DAY = 86400000;
 const { Normal, SemiBold, Bold } = FontWeight;
-const K = { ground: P("#FFFFFF", "#1F1F1F"), ink: P("#191919", "#EFEFEF"), soft: P("#595959", "#B7B7B7"), day: P("#9FD8FF", "#9FD8FF"), night: P("#2B3A6B", "#46578F"), sun: P("#FFF3C4", "#FFF3C4"), rays: P("#B35C00", "#B35C00"), moon: P("#FFE08A", "#FFE08A") };
+const K = { ground: P("#FFFFFF", "#1F1F1F"), ink: P("#191919", "#EFEFEF"), soft: P("#595959", "#B7B7B7"), day: P("#9FD8FF", "#9FD8FF"), night: P("#2B3A6B", "#46578F"), sun: P("#FFF3C4", "#FFF3C4"), rays: P("#B35C00", "#B35C00"), moon: P("#FFE08A", "#FFE08A"), grey: P("#4F7FA8", "#4F7FA8"), cloud: P("#FFFFFF", "#FFFFFF"), bolt: P("#FFE08A", "#FFE08A") };
 
 const FORMATS = new Map(), formatOf = (locale, options) => { const key = locale + JSON.stringify(options); if (!FORMATS.has(key)) FORMATS.set(key, new Intl.DateTimeFormat(locale, options)); return FORMATS.get(key); };
 // Minutes that a zone is ahead of UTC at a moment.
@@ -85,22 +85,48 @@ const clock = (c, size, h12, m = M) => Row(m, { horizontalArrangement: Arrangeme
   TextClock(M.alignByBaseline(), { format24Hour: "HH:mm", format12Hour: "h:mm", timeZone: c.zone, fontSize: size, fontWeight: Bold, color: K.ink }),
   h12 ? TextClock(M.alignByBaseline(), { format24Hour: "a", format12Hour: "a", timeZone: c.zone, fontSize: 13, color: K.soft }) : null);
 const SUN = "M24 2L29 12L39.5 8.5L36 19L46 24L36 29L39.5 39.5L29 36L24 46L19 36L8.5 39.5L12 29L2 24L12 19L8.5 8.5L19 12z", MOON = "M29 6A19 19 0 1 0 42 31A16 16 0 0 1 29 6Z";
-// The sky over a city: a sun on blue, or a moon on night blue.
-const sky = (s, up) => Canvas(M.size(s).semantics({ contentDescription: up ? "Dag" : "Nacht" }), { viewport: [72, 72] }, d => {
-  d.drawCircle({ color: up ? K.day : K.night, radius: 36, center: Offset(36, 36) });
-  d.translate(12, 12, () => {
+// WMO weather codes, as Open-Meteo gives them.
+const kindOf = code => code == null ? null : code === 0 ? "clear" : code <= 2 ? "partly" : code === 3 ? "cloudy" : code < 50 ? "fog" : code >= 95 ? "storm" : (code >= 71 && code <= 77) || code === 85 || code === 86 ? "snow" : "rain";
+const WORDS = { clear: "helder", partly: "half bewolkt", cloudy: "bewolkt", fog: "mist", rain: "regen", snow: "sneeuw", storm: "onweer" };
+const CLOUD = "M13 34A8.5 8.5 0 0 1 13 17A12 12 0 0 1 35.5 14A10 10 0 0 1 36 34Z", BOLT = "M26 28L17 40L23 40L20 49L32 36L25.5 36L29 28Z";
+// The sky over a city: a sun on blue or a moon on night blue, with the cloud, rain, snow, fog or lightning of this hour.
+const sky = (s, up, kind) => Canvas(M.size(s).semantics({ contentDescription: (up ? "Dag" : "Nacht") + (kind ? ", " + WORDS[kind] : "") }), { viewport: [72, 72] }, d => {
+  const open = !kind || kind === "clear", partly = kind === "partly";
+  d.drawCircle({ color: !up ? K.night : open || partly ? K.day : K.grey, radius: 36, center: Offset(36, 36) });
+  if (open || partly) d.translate(partly ? 20 : 12, partly ? 7 : 12, () => {
     d.drawPath({ path: Path(up ? SUN : MOON), color: up ? K.rays : K.moon });
     if (up) d.drawCircle({ color: K.sun, radius: 10, center: Offset(24, 24) });
+  });
+  if (!open) d.translate(partly ? 8 : 12, partly ? 22 : kind === "cloudy" ? 12 : 7, () => {
+    const bar = (x1, y1, x2, y2) => d.drawLine({ color: K.cloud, start: Offset(x1, y1), end: Offset(x2, y2), strokeWidth: 3.5, cap: StrokeCap.Round });
+    d.drawPath({ path: Path(CLOUD), color: K.cloud });
+    if (kind === "rain") [14, 25, 36].forEach(x => bar(x, 40, x - 4, 49));
+    if (kind === "snow") [[13, 41], [24, 47], [35, 41]].forEach(([x, y]) => d.drawCircle({ color: K.cloud, radius: 3, center: Offset(x, y) }));
+    if (kind === "fog") { bar(9, 41, 39, 41); bar(14, 49, 34, 49); }
+    if (kind === "storm") d.drawPath({ path: Path(BOLT), color: K.bolt });
   });
 });
 
 widget = {
   settings: {
-    city1: { title: "Stad 1 (basis)", type: "list", choices: NAMES, default: "Arnhem" },
-    city2: { title: "Stad 2", type: "list", choices: NAMES, default: "Sydney" },
-    city3: { title: "Stad 3", type: "list", choices: NAMES, default: "Perth" },
+    city1: { title: "Stad 1 (basis)", type: "list", choices: NAMES, default: "Arnhem", reload: true },
+    city2: { title: "Stad 2", type: "list", choices: NAMES, default: "Sydney", reload: true },
+    city3: { title: "Stad 3", type: "list", choices: NAMES, default: "Perth", reload: true },
   },
-  refreshMinutes: 360,
+  initialState: { weather: null }, // { city: { from: seconds, temp: [°C an hour], code: [WMO an hour] } }
+  perSettings: ["weather"],
+  refreshMinutes: 60,
+  leftOut: { small: ["refresh"], wide: ["refresh"], tall: ["refresh"] },
+  actions: { async refresh(ctx) { await widget.load(ctx); } },
+  // The forecast by the hour for 3 days, so the picture of each hour ahead has its own weather.
+  async load(ctx) {
+    const picked = chosen(ctx);
+    const res = await fetch("https://api.open-meteo.com/v1/forecast?latitude=" + picked.map(c => c.lat).join(",") + "&longitude=" + picked.map(c => c.lon).join(",") + "&hourly=temperature_2m,weather_code&forecast_days=3&timezone=GMT&timeformat=unixtime");
+    if (!res.ok) throw new Error("weather " + res.status);
+    const list = await res.json();
+    if (!Array.isArray(list) || list.length !== picked.length || list.some(one => !one?.hourly?.temperature_2m?.length)) throw new Error("weather shape");
+    ctx.state.weather = Object.fromEntries(picked.map((c, i) => [c.name, { from: list[i].hourly.time[0], temp: list[i].hourly.temperature_2m, code: list[i].hourly.weather_code }]));
+  },
   // A picture ahead for each moment when a day, a difference, the sun or the hour (the lanes in large) changes. The clocks tick by themselves.
   timeline(ctx) {
     const picked = chosen(ctx), step = HOUR / 4, first = Math.ceil((ctx.now + 1) / step) * step;
@@ -116,49 +142,65 @@ widget = {
   render(ctx) {
     const W = ctx.width, H = ctx.height, f = ctx.size, E = W < 150 || H < 130 ? 16 : 20, w = W - 2 * E, h = H - 2 * E, h12 = ctx.units.hours === 12;
     const fit = (room, most) => [34, 28, 20, 17, 15].find(s => s <= most && s * 2.75 + (h12 ? 26 : 0) <= room) ?? 13;
-    const picked = chosen(ctx), cities = picked.map((c, i) => ({ ...c, up: sunUp(ctx.now, c), day: weekday(ctx.now, c.zone), diff: i ? sayAhead(ahead(ctx.now, c, picked[0])) : "" }));
-    const meta = c => c.day + (c.diff ? " · " + c.diff : "");
+    const picked = chosen(ctx), weatherOf = c => {
+      const one = ctx.state.weather?.[c.name], i = one ? Math.round((ctx.now / 1000 - one.from) / 3600) : -1, t = one?.temp[i], far = ctx.units.temperature === "fahrenheit";
+      return t == null ? { temp: "", kind: null } : { temp: String(Math.round(far ? t * 1.8 + 32 : t) || 0).replace("-", "−") + (far ? "°F" : "°C"), kind: kindOf(one.code[i]) };
+    };
+    const cities = picked.map((c, i) => ({ ...c, ...weatherOf(c), up: sunUp(ctx.now, c), day: weekday(ctx.now, c.zone), diff: i ? sayAhead(ahead(ctx.now, c, picked[0])) : "" }));
+    const join = (...parts) => parts.filter(Boolean).join(" · ");
+    // Under a name: day, difference and temperature where all 3 fit for each city, else the temperature with the difference (or the day).
+    const full = c => join(c.temp, c.day, c.diff), brief = c => c.temp ? join(c.temp, c.diff || c.day) : join(c.day, c.diff);
+    const metaIn = room => cities.every(c => wideOf(full(c), 11.8) <= room) ? full : brief;
+    const meta = c => join(c.day, c.diff);
     const page = (...kids) => Surface({ color: K.ground, contentColor: K.ink }, Column(M.fillMaxSize().padding(E), ...kids));
     const mid = { verticalAlignment: Alignment.CenterVertically };
 
     // One line for a city: sky, name over day and difference, time at the end.
     const line = (c, high, most) => {
-      const gap = w < 260 ? 8 : 12, room = w - 2 * gap - Math.max(86, ...cities.map(c => wideOf(c.name, 15))), size = fit(room - 28, most), s = Math.max(28, Math.floor(Math.min(64, high * 0.78, room - size * 2.75 - (h12 ? 26 : 0))));
-      return Row(M.fillMaxWidth(), { ...mid, horizontalArrangement: Arrangement.spacedBy(gap) }, sky(s, c.up),
-        Column(M.weight(1), { verticalArrangement: Arrangement.spacedBy(4) }, say(c.name, 15, SemiBold, K.ink), say(meta(c), 13, Normal, K.soft)), clock(c, size, h12));
+      const gap = w < 260 ? 8 : 12, need = Math.max(86, ...cities.map(c => Math.max(wideOf(c.name, 15), wideOf(brief(c), 13)))), room = w - 2 * gap - need, size = fit(room - 28, most), s = Math.max(28, Math.floor(Math.min(64, high * 0.78, room - size * 2.75 - (h12 ? 26 : 0))));
+      const under = metaIn(w - 2 * gap - s - size * 2.75 - (h12 ? 26 : 0));
+      return Row(M.fillMaxWidth(), { ...mid, horizontalArrangement: Arrangement.spacedBy(gap) }, sky(s, c.up, c.kind),
+        Column(M.weight(1), { verticalArrangement: Arrangement.spacedBy(4) }, say(c.name, 15, SemiBold, K.ink), say(under(c), 13, Normal, K.soft)), clock(c, size, h12));
     };
     const spread = kids => Column(M.fillMaxWidth().weight(1), { verticalArrangement: Arrangement.SpaceBetween }, kids);
 
     if (f === "wide") {
       const col = (w - 16) / 3, flat = H < 160;
       if (!flat && col < 84) return page(spread(cities.map(c => line(c, h / 3, 28))));
-      const s = Math.min(72, col, Math.floor(h - 92)), size = fit(col, flat ? 20 : 34);
+      const s = Math.min(72, col - 46, Math.floor(h - 92)), size = fit(col, flat ? 20 : 34);
       return page(Row(M.fillMaxSize(), { ...mid, horizontalArrangement: Arrangement.spacedBy(8) }, cities.map(c =>
         Column(M.weight(1).fillMaxHeight(), { verticalArrangement: flat ? Arrangement.Center : Arrangement.SpaceBetween },
-          Column({ verticalArrangement: Arrangement.spacedBy(4) }, say(c.name, flat ? 13 : 15, SemiBold, K.ink), clock(c, size, h12), say(flat ? c.day : meta(c), 13, Normal, K.soft)),
-          flat ? null : sky(s, c.up)))));
+          Column({ verticalArrangement: Arrangement.spacedBy(4) }, say(c.name, flat ? 13 : 15, SemiBold, K.ink), clock(c, size, h12), say(flat ? join(c.temp, c.day) : meta(c), 13, Normal, K.soft)),
+          flat ? null : Row({ ...mid, horizontalArrangement: Arrangement.spacedBy(4) }, sky(s, c.up, c.kind), c.temp ? say(c.temp, 15, SemiBold, K.ink) : null)))));
     }
 
+    // The time with AM or PM in the same text, and the largest size that fits.
+    const one = (c, size) => TextClock({ format24Hour: "HH:mm", format12Hour: "h:mm a", timeZone: c.zone, fontSize: size, fontWeight: Bold, color: K.ink });
+    const of = (room, sizes) => sizes.find(x => x * (h12 ? 4.6 : 2.75) <= room) ?? 13;
+
     if (f === "small") {
-      // The first city large, the two others as rows. AM or PM stands in the same text.
-      const one = (c, size) => TextClock({ format24Hour: "HH:mm", format12Hour: "h:mm a", timeZone: c.zone, fontSize: size, fontWeight: Bold, color: K.ink });
-      const s = w < 130 || h < 140 ? 0 : 44, of = (room, sizes) => sizes.find(x => x * (h12 ? 4.6 : 2.75) <= room) ?? 13;
-      const row = (c, sizes, disc) => Row(M.fillMaxWidth(), { ...mid, horizontalArrangement: Arrangement.spacedBy(10) }, disc ? sky(s, c.up) : null,
-        Column(M.weight(1), { verticalArrangement: Arrangement.spacedBy(4) }, say(wideOf(c.name + " · " + c.day, 12.5) > w - (disc ? s + 10 : 0) ? c.name : c.name + " · " + c.day, 13, Normal, K.soft), one(c, of(w - (disc ? s + 10 : 0), sizes))));
-      return page(spread(cities.map((c, i) => row(c, i ? (h < 140 ? [15] : [20, 15]) : [28, 20], s && (i || !h12)))));
+      // The first city large, the two others as rows.
+      // Name and temperature on 1 line, the day too where all fit. Names too long beside a sky: no sky, and the full width.
+      const label = (c, day) => join([c.name, c.temp].filter(Boolean).join(" "), day && c.day), fitAll = (list, room, day) => list.every(c => wideOf(label(c, day), 11.6) <= room);
+      const discs = w >= 130 && h >= 140 && fitAll(cities.slice(1), w - 54, false), s = discs ? 44 : 0;
+      const row = (c, sizes, disc, day) => Row(M.fillMaxWidth(), { ...mid, horizontalArrangement: Arrangement.spacedBy(10) }, disc ? sky(s, c.up, c.kind) : null,
+        Column(M.weight(1), { verticalArrangement: Arrangement.spacedBy(4) }, say(label(c, day), 13, Normal, K.soft, M, { autoSize: TextAutoSize.StepBased({ minFontSize: 10, maxFontSize: 13 }) }), one(c, of(w - (disc ? s + 10 : 0), sizes))));
+      const top = discs && !h12;
+      return page(spread(cities.map((c, i) => row(c, i ? (h < 140 ? [15] : [20, 15]) : [28, 20], i ? discs : top, i ? fitAll(cities.slice(1), w - (discs ? 54 : 0), true) : fitAll([c], w - (top ? 54 : 0), true)))));
     }
 
     if (f === "tall") {
       // Sky beside the name; over it where the cell is high; a small one at the end where it is narrow.
-      const each = h / 3, over = each >= 150, beside = !over && w >= 130, s = over ? Math.min(w, 96, Math.floor(each - 92)) : beside ? Math.min(56, Math.floor(each - 50), w - 10 - 84) : 20;
+      const each = h / 3, over = each >= 150, beside = !over && w >= 130, s = over ? Math.min(w, 96, Math.floor(each - 112)) : beside ? Math.min(56, Math.floor(each - 50), w - 10 - 84) : 20;
       const nameRoom = beside ? w - s - 10 : over ? (w >= 180 ? w - 72 : w) : w - s, long = cities.some(c => wideOf(c.name, 15) > nameRoom); // a long name: all names smaller
-      const words = c => [say(c.name, long ? 13 : 15, SemiBold, K.ink, beside || over ? M : M.weight(1)), say(meta(c), 13, Normal, K.soft)];
-      if (over && w >= 180) return page(spread(cities.map(c => Row(M.fillMaxWidth(), mid, Column(M.weight(1), { verticalArrangement: Arrangement.spacedBy(4) }, words(c), clock(c, fit(w - 84, 34), h12)), sky(72, c.up)))));
+      const three = (beside && s >= 45) || over; // the temperature has a line of its own
+      const words = c => [say(c.name, long ? 13 : 15, SemiBold, K.ink, beside || over ? M : M.weight(1)), three && c.temp ? say(c.temp, 13, SemiBold, K.ink) : null, say(three ? meta(c) : brief(c), 13, Normal, K.soft)];
+      if (over && w >= 180) return page(spread(cities.map(c => Row(M.fillMaxWidth(), mid, Column(M.weight(1), { verticalArrangement: Arrangement.spacedBy(4) }, words(c), one(c, of(w - 84, [34, 28, 20]))), sky(72, c.up, c.kind)))));
       return page(spread(cities.map(c => Column(M.fillMaxWidth(), { verticalArrangement: Arrangement.spacedBy(4) },
-        over ? [sky(s, c.up), ...words(c)]
-          : beside ? Row(M.fillMaxWidth(), { ...mid, horizontalArrangement: Arrangement.spacedBy(10) }, sky(s, c.up), Column(M.weight(1), { verticalArrangement: Arrangement.spacedBy(4) }, words(c)))
-          : [Row(M.fillMaxWidth(), mid, words(c)[0], sky(s, c.up)), words(c)[1]],
-        clock(c, fit(w, each < 88 ? 28 : 34), h12)))));
+        over ? [sky(s, c.up, c.kind), ...words(c)]
+          : beside ? Row(M.fillMaxWidth(), { ...mid, horizontalArrangement: Arrangement.spacedBy(10) }, sky(s, c.up, c.kind), Column(M.weight(1), { verticalArrangement: Arrangement.spacedBy(4) }, words(c)))
+          : [Row(M.fillMaxWidth(), mid, words(c)[0], sky(s, c.up, c.kind)), words(c)[2]],
+        one(c, of(w, each < 88 ? [28, 20] : [34, 28, 20]))))));
     }
 
     // large: the 3 cities, the light of the next 24 hours, and from 480 high a table to convert.
@@ -169,10 +211,12 @@ widget = {
     const hourText = n => { const x = (n % 24 + 24) % 24, hh = Math.floor(x), mm = String(Math.round((x - hh) * 60)).padStart(2, "0"); return h12 ? (hh % 12 || 12) + ":" + mm + (hh < 12 ? " AM" : " PM") : String(hh).padStart(2, "0") + ":" + mm; };
     const dayText = n => { const d = Math.floor(n / 24), t = hourText(n); return (h12 ? t.replace(":00", "") : t) + (d ? (d > 0 ? " +" : " −") + Math.abs(d) : ""); }; // +1: a day later than in the first city
     const cells = (texts, weight, color) => Row(M.fillMaxWidth(), texts.map((t, i) => say(t, 13, weight, color, M.weight(Math.max(62, wideOf(cities[i].name, 13))).padding({ end: 4 }), { fontFeatureSettings: "tnum", autoSize: TextAutoSize.StepBased({ minFontSize: 10, maxFontSize: 13 }) })));
-    const block = (title, ...kids) => Column(M.fillMaxWidth().padding({ top: h < 300 ? 12 : 20 }), { verticalArrangement: Arrangement.spacedBy(h < 300 ? 4 : 8) }, say(title, 13, SemiBold, K.ink), ...kids);
+    const again = IconButton(M.size(20).requiredSize(32), { onClick: action("refresh") }, Icon("arrowClockwise", M.size(20), { tint: K.soft, contentDescription: "Weer verversen" }));
+    const block = (title, ...kids) => Column(M.fillMaxWidth().padding({ top: h < 300 ? 12 : 20 }), { verticalArrangement: Arrangement.spacedBy(h < 300 ? 4 : 8) }, title, ...kids);
+    const head = text => say(text, 13, SemiBold, K.ink, M.weight(1));
     const rows = h - 20 - 24 - 3 * (Math.max(strip, 16) + 8) - (more ? 158 : 0);
     return page(spread(cities.map(c => line(c, rows / 3, 34))),
-      block("Licht, komende 24 uur", cities.map(lane)),
-      more ? block("Omrekenen", cells(cities.map(c => c.name), Normal, K.soft), TABLE.map(n => cells(cities.map(c => dayText(n + ahead(ctx.now, c, picked[0]))), SemiBold, K.ink))) : null);
+      block(Row(M.fillMaxWidth(), mid, head("Licht, komende 24 uur"), again), cities.map(lane)),
+      more ? block(Row(M.fillMaxWidth(), head("Omrekenen")), cells(cities.map(c => c.name), Normal, K.soft), TABLE.map(n => cells(cities.map(c => dayText(n + ahead(ctx.now, c, picked[0]))), SemiBold, K.ink))) : null);
   },
 };
