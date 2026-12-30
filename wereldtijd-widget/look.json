@@ -1,0 +1,7 @@
+{"level": 3, "use": "personal", "core": "the current time in Arnhem, Sydney and Perth, with day and offset", "asked": "none", "theme": null, "manner": null, "play": false, "build": "bike",
+"ideas": [
+{"name": "Day and night bands", "body": "split: one band per city, sky tone by local hour", "move": "split", "holds": "band tone shows day or night, large digits show the time", "ground": "#1F4E8C #17406F #FFD27A #FFFFFF", "rows": "city left with day under it, time large right", "fit": 5, "calm": false},
+{"name": "Sun over the day", "body": "split: a 24 hour lane per city, a sun sits at the local hour", "move": "lane", "holds": "sun position shows the local hour", "ground": "#1C5A5A #164848 #FFD27A #FFFFFF", "rows": "city and time over its lane", "fit": 4, "calm": false},
+{"name": "Sun and moon", "body": "split: a flat sun or moon beside each time", "move": "symbol", "holds": "symbol shows day or night there", "ground": "#3B3F8F #2E3274 #FFD27A #FFFFFF", "rows": "symbol, city, time", "fit": 4, "calm": false},
+{"name": "Three plain clocks", "body": "split: type and one box alone", "move": "digits", "holds": "digits show each time", "ground": "#F4F1EA #E6E0D3 #1F4E8C #1B1B1B", "rows": "city left, time right", "fit": 4, "calm": true}
+]}
