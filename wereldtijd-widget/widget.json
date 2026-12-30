@@ -2,13 +2,13 @@
  "harness": "2.8",
  "platform": "android",
  "name": "Wereldtijd",
- "prompt": "Kun je voor mij een widget maken met de huidige tijd in Arnhem, Sydney en perth Change: ja, bouw die instelling voor de steden in (de steden later zelf kunnen wijzigen, zonder chat) Change: Kunnen we het weer ook erin zetten",
+ "prompt": "Kun je voor mij een widget maken met de huidige tijd in Arnhem, Sydney en perth Change: ja, bouw die instelling voor de steden in (de steden later zelf kunnen wijzigen, zonder chat) Change: Kunnen we het weer ook erin zetten Change: Voeg Tasmanië en Canberra toe en verwijder sydney",
  "look": {
   "level": 3,
   "style": "Sun and moon",
   "move": "symbol",
   "idea": "The time now, and day or night, per city",
-  "hero": "the three times",
+  "hero": "the four times",
   "archetype": "number",
   "palette": "white, sky blue, night blue",
   "type": "default, times Bold 20 to 34, rest 13 and 15"

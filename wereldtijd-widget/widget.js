@@ -1,4 +1,4 @@
-// The time now in 3 cities, which the person picks in the settings. The first one is the base for the differences in hours.
+// The time now in 4 cities, which the person picks in the settings. The first one is the base for the differences in hours.
 // name, zone, latitude, longitude. A list holds 50 at most.
 const CITIES = [
   ["Adelaide", "Australia/Adelaide", -34.93, 138.6],
@@ -15,6 +15,7 @@ const CITIES = [
   ["Brisbane", "Australia/Brisbane", -27.47, 153.03],
   ["Brussel", "Europe/Brussels", 50.85, 4.35],
   ["Caïro", "Africa/Cairo", 30.04, 31.24],
+  ["Canberra", "Australia/Sydney", -35.28, 149.13],
   ["Chicago", "America/Chicago", 41.88, -87.63],
   ["Darwin", "Australia/Darwin", -12.46, 130.84],
   ["Delhi", "Asia/Kolkata", 28.61, 77.21],
@@ -22,7 +23,6 @@ const CITIES = [
   ["Dubai", "Asia/Dubai", 25.2, 55.27],
   ["Dublin", "Europe/Dublin", 53.35, -6.26],
   ["Helsinki", "Europe/Helsinki", 60.17, 24.94],
-  ["Hobart", "Australia/Hobart", -42.88, 147.33],
   ["Hongkong", "Asia/Hong_Kong", 22.32, 114.17],
   ["Honolulu", "Pacific/Honolulu", 21.31, -157.86],
   ["Istanbul", "Europe/Istanbul", 41.01, 28.98],
@@ -47,14 +47,14 @@ const CITIES = [
   ["Seoul", "Asia/Seoul", 37.57, 126.98],
   ["Shanghai", "Asia/Shanghai", 31.23, 121.47],
   ["Singapore", "Asia/Singapore", 1.35, 103.82],
-  ["Sydney", "Australia/Sydney", -33.87, 151.21],
+  ["Tasmanië", "Australia/Hobart", -42.88, 147.33],
   ["Tokio", "Asia/Tokyo", 35.68, 139.69],
   ["Toronto", "America/Toronto", 43.65, -79.38],
   ["Willemstad", "America/Curacao", 12.11, -68.93],
 ].map(([name, zone, lat, lon]) => ({ name, zone, lat, lon }));
 const NAMES = CITIES.map(c => c.name);
 const settingsOf = ctx => ctx.settings ?? Object.fromEntries(Object.entries(widget.settings).map(([k, s]) => [k, s.default]));
-const chosen = ctx => { const { city1, city2, city3 } = settingsOf(ctx); return [city1, city2, city3].map(n => CITIES.find(c => c.name === n) ?? CITIES[0]); };
+const chosen = ctx => { const { city1, city2, city3, city4 } = settingsOf(ctx), byName = n => CITIES.find(c => c.name === n), spare = Object.values(widget.settings); return [city1, city2, city3, city4].map((n, i) => byName(n) ?? byName(spare[i].default)); };
 const TABLE = [7, 9, 11, 13]; // hours in the first city
 const M = Modifier, P = ColorProvider, HOUR = 3600000, DAY = 86400000;
 const { Normal, SemiBold, Bold } = FontWeight;
@@ -110,8 +110,9 @@ const sky = (s, up, kind) => Canvas(M.size(s).semantics({ contentDescription: (u
 widget = {
   settings: {
     city1: { title: "Stad 1 (basis)", type: "list", choices: NAMES, default: "Arnhem", reload: true },
-    city2: { title: "Stad 2", type: "list", choices: NAMES, default: "Sydney", reload: true },
+    city2: { title: "Stad 2", type: "list", choices: NAMES, default: "Canberra", reload: true },
     city3: { title: "Stad 3", type: "list", choices: NAMES, default: "Perth", reload: true },
+    city4: { title: "Stad 4", type: "list", choices: NAMES, default: "Tasmanië", reload: true },
   },
   initialState: { weather: null }, // { city: { from: seconds, temp: [°C an hour], code: [WMO an hour] } }
   perSettings: ["weather"],
@@ -132,7 +133,7 @@ widget = {
     const picked = chosen(ctx), step = HOUR / 4, first = Math.ceil((ctx.now + 1) / step) * step;
     const key = t => picked.map(c => weekday(t, c.zone) + offsetOf(t, c.zone) + sunUp(t, c)).join() + Math.floor(t / HOUR);
     const out = [];
-    for (let i = 0, last = key(ctx.now); i < 96; i++) {
+    for (let i = 0, last = key(ctx.now); i < 64; i++) {
       const t = first + i * step, k = key(t);
       if (k !== last) out.push({ at: t, state: {} });
       last = k;
@@ -156,22 +157,36 @@ widget = {
     const mid = { verticalAlignment: Alignment.CenterVertically };
 
     // One line for a city: sky, name over day and difference, time at the end.
-    const line = (c, high, most) => {
+    const line = (c, high, most, m = M) => {
       const gap = w < 260 ? 8 : 12, need = Math.max(86, ...cities.map(c => Math.max(wideOf(c.name, 15), wideOf(brief(c), 13)))), room = w - 2 * gap - need, size = fit(room - 28, most), s = Math.max(28, Math.floor(Math.min(64, high * 0.78, room - size * 2.75 - (h12 ? 26 : 0))));
       const under = metaIn(w - 2 * gap - s - size * 2.75 - (h12 ? 26 : 0));
-      return Row(M.fillMaxWidth(), { ...mid, horizontalArrangement: Arrangement.spacedBy(gap) }, sky(s, c.up, c.kind),
+      return Row(M.fillMaxWidth().then(m), { ...mid, horizontalArrangement: Arrangement.spacedBy(gap) }, sky(s, c.up, c.kind),
         Column(M.weight(1), { verticalArrangement: Arrangement.spacedBy(4) }, say(c.name, 15, SemiBold, K.ink), say(under(c), 13, Normal, K.soft)), clock(c, size, h12));
     };
     const spread = kids => Column(M.fillMaxWidth().weight(1), { verticalArrangement: Arrangement.SpaceBetween }, kids);
 
+    // Rows of at least `least` high: spread where all fit, else a list that scrolls and ends on a whole row.
+    const rowsIn = (room, least, most) => {
+      const k = Math.max(1, Math.floor(room / least));
+      return k >= cities.length ? spread(cities.map(c => line(c, room / cities.length, most)))
+        : LazyColumn(M.weight(1), itemsIndexed(cities, { key: (i, c) => i + c.name }, (i, c) => line(c, Math.min(room / k, 60), most, M.fillParentMaxHeight(1 / k))));
+    };
+
     if (f === "wide") {
-      const col = (w - 16) / 3, flat = H < 160;
-      if (!flat && col < 84) return page(spread(cities.map(c => line(c, h / 3, 28))));
-      const s = Math.min(72, col - 46, Math.floor(h - 92)), size = fit(col, flat ? 20 : 34);
-      return page(Row(M.fillMaxSize(), { ...mid, horizontalArrangement: Arrangement.spacedBy(8) }, cities.map(c =>
-        Column(M.weight(1).fillMaxHeight(), { verticalArrangement: flat ? Arrangement.Center : Arrangement.SpaceBetween },
-          Column({ verticalArrangement: Arrangement.spacedBy(4) }, say(c.name, flat ? 13 : 15, SemiBold, K.ink), clock(c, size, h12), say(flat ? join(c.temp, c.day) : meta(c), 13, Normal, K.soft)),
-          flat ? null : Row({ ...mid, horizontalArrangement: Arrangement.spacedBy(4) }, sky(s, c.up, c.kind), c.temp ? say(c.temp, 15, SemiBold, K.ink) : null)))));
+      if (H < 160) {
+        // Flat: 4 columns of name, time and temperature.
+        const share = c => Math.max(48, wideOf(c.name, 13)), all = cities.reduce((n, c) => n + share(c), 0), small = [13, 12].find(x => cities.every(c => wideOf(c.name, x) <= (w - 18) * share(c) / all)) ?? 11, col = (w - 18) * Math.min(...cities.map(share)) / all, size = [20, 17, 15].find(x => x * 2.75 <= col) ?? 13, ap = c => TextClock({ format24Hour: "a", format12Hour: "a", timeZone: c.zone, fontSize: 13, color: K.soft });
+        return page(Row(M.fillMaxSize(), { ...mid, horizontalArrangement: Arrangement.spacedBy(6) }, cities.map(c => Column(M.weight(share(c)), { verticalArrangement: Arrangement.spacedBy(4) },
+          say(c.name, small, SemiBold, K.ink, M.fillMaxWidth()), clock(c, size, false),
+          Row({ horizontalArrangement: Arrangement.spacedBy(4) }, h12 ? ap(c) : null, c.temp && (!h12 || col >= 66) ? say(c.temp, 13, Normal, K.soft) : null)))));
+      }
+      // 2 by 2: sky, then name, time, and temperature with the difference.
+      const cell = (w - 12) / 2, high = (h - 8) / 2, need = Math.max(...cities.map(c => Math.max(wideOf(c.name, 15), wideOf(brief(c), 13))), 77 + (h12 ? 26 : 0));
+      if (cell - 38 < need || high < 74) return page(rowsIn(h, 40, 28));
+      const s = Math.floor(Math.min(72, cell - 10 - need, high)), size = fit(cell - s - 10, high >= 84 ? 34 : 28);
+      const tile = c => Row(M.weight(1), { ...mid, horizontalArrangement: Arrangement.spacedBy(10) }, sky(s, c.up, c.kind),
+        Column(M.weight(1), { verticalArrangement: Arrangement.spacedBy(4) }, say(c.name, 15, SemiBold, K.ink), clock(c, size, h12), say(brief(c), 13, Normal, K.soft)));
+      return page(spread([0, 2].map(i => Row(M.fillMaxWidth(), { horizontalArrangement: Arrangement.spacedBy(12) }, cities.slice(i, i + 2).map(tile)))));
     }
 
     // The time with AM or PM in the same text, and the largest size that fits.
@@ -179,43 +194,44 @@ widget = {
     const of = (room, sizes) => sizes.find(x => x * (h12 ? 4.6 : 2.75) <= room) ?? 13;
 
     if (f === "small") {
-      // The first city large, the two others as rows.
-      // Name and temperature on 1 line, the day too where all fit. Names too long beside a sky: no sky, and the full width.
-      const label = (c, day) => join([c.name, c.temp].filter(Boolean).join(" "), day && c.day), fitAll = (list, room, day) => list.every(c => wideOf(label(c, day), 11.6) <= room);
-      const discs = w >= 130 && h >= 140 && fitAll(cities.slice(1), w - 54, false), s = discs ? 44 : 0;
-      const row = (c, sizes, disc, day) => Row(M.fillMaxWidth(), { ...mid, horizontalArrangement: Arrangement.spacedBy(10) }, disc ? sky(s, c.up, c.kind) : null,
-        Column(M.weight(1), { verticalArrangement: Arrangement.spacedBy(4) }, say(label(c, day), 13, Normal, K.soft, M, { autoSize: TextAutoSize.StepBased({ minFontSize: 10, maxFontSize: 13 }) }), one(c, of(w - (disc ? s + 10 : 0), sizes))));
-      const top = discs && !h12;
-      return page(spread(cities.map((c, i) => row(c, i ? (h < 140 ? [15] : [20, 15]) : [28, 20], i ? discs : top, i ? fitAll(cities.slice(1), w - (discs ? 54 : 0), true) : fitAll([c], w - (top ? 54 : 0), true)))));
+      // 4 equal rows: sky, name with temperature, time. A list, so the lowest cells scroll.
+      const k = Math.min(4, Math.max(1, Math.floor(h / 40))), high = h / k, label = c => [c.name, c.temp].filter(Boolean).join(" ");
+      const disc = Math.min(44, Math.floor(high) - 6), discs = w >= 130 && cities.every(c => wideOf(label(c), 11) <= w - disc - 8), room = w - (discs ? disc + 8 : 0);
+      const day = cities.every(c => wideOf(join(label(c), c.day), 11.6) <= room), size = of(room, high >= 60 ? [28, 20, 15] : high >= 46 ? [20, 15] : [15]);
+      return page(LazyColumn(M.weight(1), itemsIndexed(cities, { key: (i, c) => i + c.name }, (i, c) => Row(M.fillMaxWidth().fillParentMaxHeight(1 / k), { ...mid, horizontalArrangement: Arrangement.spacedBy(8) }, discs ? sky(disc, c.up, c.kind) : null,
+        Column(M.weight(1), { verticalArrangement: Arrangement.spacedBy(4) }, say(day ? join(label(c), c.day) : label(c), 13, Normal, K.soft, M, { autoSize: TextAutoSize.StepBased({ minFontSize: 10, maxFontSize: 13 }) }), one(c, size))))));
     }
 
     if (f === "tall") {
       // Sky beside the name; over it where the cell is high; a small one at the end where it is narrow.
-      const each = h / 3, over = each >= 150, beside = !over && w >= 130, s = over ? Math.min(w, 96, Math.floor(each - 112)) : beside ? Math.min(56, Math.floor(each - 50), w - 10 - 84) : 20;
+      const each = h / 4, over = each >= 150, beside = !over && w >= 130 && each >= 82, s = over ? Math.min(w, 96, Math.floor(each - 112)) : beside ? Math.min(56, Math.floor(each - 46), w - 10 - 88) : 20;
       const nameRoom = beside ? w - s - 10 : over ? (w >= 180 ? w - 72 : w) : w - s, long = cities.some(c => wideOf(c.name, 15) > nameRoom); // a long name: all names smaller
-      const three = (beside && s >= 45) || over; // the temperature has a line of its own
-      const words = c => [say(c.name, long ? 13 : 15, SemiBold, K.ink, beside || over ? M : M.weight(1)), three && c.temp ? say(c.temp, 13, SemiBold, K.ink) : null, say(three ? meta(c) : brief(c), 13, Normal, K.soft)];
+      const three = (beside && each >= 112) || over; // the temperature has a line of its own
+      const words = c => [say(c.name, long ? 13 : 15, SemiBold, K.ink, beside || over ? M : M.weight(1)), three && c.temp ? say(c.temp, 13, SemiBold, K.ink) : null, say(three ? meta(c) : brief(c), 13, Normal, K.soft, M, { autoSize: TextAutoSize.StepBased({ minFontSize: 11, maxFontSize: 13 }) })];
       if (over && w >= 180) return page(spread(cities.map(c => Row(M.fillMaxWidth(), mid, Column(M.weight(1), { verticalArrangement: Arrangement.spacedBy(4) }, words(c), one(c, of(w - 84, [34, 28, 20]))), sky(72, c.up, c.kind)))));
-      return page(spread(cities.map(c => Column(M.fillMaxWidth(), { verticalArrangement: Arrangement.spacedBy(4) },
+      const pile = (c, m) => Column(M.fillMaxWidth().then(m), { verticalArrangement: Arrangement.spacedBy(4) },
         over ? [sky(s, c.up, c.kind), ...words(c)]
           : beside ? Row(M.fillMaxWidth(), { ...mid, horizontalArrangement: Arrangement.spacedBy(10) }, sky(s, c.up, c.kind), Column(M.weight(1), { verticalArrangement: Arrangement.spacedBy(4) }, words(c)))
           : [Row(M.fillMaxWidth(), mid, words(c)[0], sky(s, c.up, c.kind)), words(c)[2]],
-        one(c, of(w, each < 88 ? [28, 20] : [34, 28, 20]))))));
+        one(c, of(w, each < 104 ? [28, 20] : [34, 28, 20])));
+      if (each >= 82) return page(spread(cities.map(c => pile(c, M))));
+      const k = Math.max(1, Math.floor(h / 80));
+      return page(LazyColumn(M.weight(1), itemsIndexed(cities, { key: (i, c) => i + c.name }, (i, c) => pile(c, M.fillParentMaxHeight(1 / k)))));
     }
 
-    // large: the 3 cities, the light of the next 24 hours, and from 480 high a table to convert.
-    const more = H >= 480, strip = Math.min(20, Math.max(12, Math.floor(h / 24))), hour0 = Math.floor(ctx.now / HOUR) * HOUR, name = Math.max(56, ...cities.map(c => wideOf(c.name, 13) + 6));
+    // large: the 4 cities, the light of the next 24 hours, and from 480 high a table to convert.
+    const more = H >= 480 && W >= 320, strip = Math.min(20, Math.max(12, Math.floor(h / 24))), hour0 = Math.floor(ctx.now / HOUR) * HOUR, name = Math.max(56, ...cities.map(c => wideOf(c.name, 13) + 6));
     const lane = c => Row(M.fillMaxWidth(), mid, say(c.name, 13, Normal, K.soft, M.width(name)),
       Row(M.weight(1).height(strip).clip(RoundedCornerShape(6)).semantics({ contentDescription: "Licht en donker in " + c.name }), Array.from({ length: 24 }, (_, i) => sunUp(hour0 + (i + 0.5) * HOUR, c)).reduce((runs, up) => { const last = runs[runs.length - 1]; if (last?.up === up) last.n++; else runs.push({ up, n: 1 }); return runs; }, [])
         .map(run => Box(M.weight(run.n).fillMaxHeight().background(run.up ? K.day : K.night)))));
     const hourText = n => { const x = (n % 24 + 24) % 24, hh = Math.floor(x), mm = String(Math.round((x - hh) * 60)).padStart(2, "0"); return h12 ? (hh % 12 || 12) + ":" + mm + (hh < 12 ? " AM" : " PM") : String(hh).padStart(2, "0") + ":" + mm; };
     const dayText = n => { const d = Math.floor(n / 24), t = hourText(n); return (h12 ? t.replace(":00", "") : t) + (d ? (d > 0 ? " +" : " −") + Math.abs(d) : ""); }; // +1: a day later than in the first city
-    const cells = (texts, weight, color) => Row(M.fillMaxWidth(), texts.map((t, i) => say(t, 13, weight, color, M.weight(Math.max(62, wideOf(cities[i].name, 13))).padding({ end: 4 }), { fontFeatureSettings: "tnum", autoSize: TextAutoSize.StepBased({ minFontSize: 10, maxFontSize: 13 }) })));
+    const cells = (texts, weight, color) => Row(M.fillMaxWidth(), texts.map((t, i) => say(t, 13, weight, color, M.weight(Math.max(56, wideOf(cities[i].name, 13))).padding({ end: 4 }), { fontFeatureSettings: "tnum", autoSize: TextAutoSize.StepBased({ minFontSize: 10, maxFontSize: 13 }) })));
     const again = IconButton(M.size(20).requiredSize(32), { onClick: action("refresh") }, Icon("arrowClockwise", M.size(20), { tint: K.soft, contentDescription: "Weer verversen" }));
     const block = (title, ...kids) => Column(M.fillMaxWidth().padding({ top: h < 300 ? 12 : 20 }), { verticalArrangement: Arrangement.spacedBy(h < 300 ? 4 : 8) }, title, ...kids);
     const head = text => say(text, 13, SemiBold, K.ink, M.weight(1));
-    const rows = h - 20 - 24 - 3 * (Math.max(strip, 16) + 8) - (more ? 158 : 0);
-    return page(spread(cities.map(c => line(c, rows / 3, 34))),
+    const rows = h - 20 - 24 - 4 * (Math.max(strip, 16) + (h < 300 ? 4 : 8)) - (more ? 158 : 0);
+    return page(rowsIn(rows, 38, 34),
       block(Row(M.fillMaxWidth(), mid, head("Licht, komende 24 uur"), again), cities.map(lane)),
       more ? block(Row(M.fillMaxWidth(), head("Omrekenen")), cells(cities.map(c => c.name), Normal, K.soft), TABLE.map(n => cells(cities.map(c => dayText(n + ahead(ctx.now, c, picked[0]))), SemiBold, K.ink))) : null);
   },
